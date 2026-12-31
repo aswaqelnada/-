@@ -80,6 +80,23 @@ h3{font-size:1.2rem}
 .block{flex:1 1 100%;min-width:0;border-radius:12px;overflow:hidden;text-align:center;font-weight:800;font-size:1.2rem}
 .block.half{flex:0 0 calc(50% - 6px)}.block p{padding:10px}.block img,.block video,.block iframe{display:block;width:100%;border:0}.block iframe{aspect-ratio:16/9}
 .floating{position:fixed;left:10px;bottom:calc(80px + env(safe-area-inset-bottom,0px));width:150px;z-index:7;margin:0}.floating .block{flex-basis:100%}.floating button{width:28px;height:28px;border-radius:50%}
+aside{width:100%;padding:16px 16px calc(90px + env(safe-area-inset-bottom,0px));box-shadow:none}
+aside>*{max-width:640px;margin-inline:auto}
+.row img{width:56px;height:56px;object-fit:cover;border-radius:8px}
+.row small{display:block;color:var(--muted)}
+.row button{min-width:36px;min-height:36px}
+.go{display:block;width:100%;background:var(--yellow);color:var(--deep);font-weight:800;border-radius:8px;padding:12px;margin-top:12px}
+.go:disabled{opacity:.6}
+#order label{display:block;font-weight:600;margin-top:12px}
+#order input[type=tel],#order textarea{display:block;width:100%;font:inherit;font-weight:400;padding:10px;border:2px solid #dde2ec;border-radius:8px}
+#order textarea{-webkit-user-select:text;user-select:text}
+#order fieldset{border:0;margin-top:12px}
+#order legend{font-weight:600}
+#msg{margin-top:12px;font-weight:600;text-align:center}
+.rope{position:fixed;top:0;left:0;z-index:20;pointer-events:none;width:0;height:0}
+.rope i{position:absolute;bottom:44px;left:-3px;width:6px;height:100vh;background:repeating-linear-gradient(45deg,#a9743a 0 4px,#d9a866 4px 8px)}
+.rope svg{position:absolute;left:-32px;top:-60px;width:64px;height:72px}
+.fly{position:fixed;top:0;left:0;z-index:19;width:56px;height:56px;object-fit:cover;border-radius:10px;border:3px solid var(--yellow);pointer-events:none}
 </style>
 </head>
 <body>
@@ -105,6 +122,18 @@ h3{font-size:1.2rem}
   <h3>سلتك</h3>
   <div id="lines"></div>
   <h3 id="total"></h3>
+  <button class="go" id="checkout" hidden>تأكيد الطلب</button>
+  <form id="order" novalidate hidden>
+    <label>رقم الموبايل<input type="tel" name="phone" inputmode="numeric" autocomplete="tel" placeholder="01xxxxxxxxx"></label>
+    <label>العنوان بالتفصيل<textarea name="address" rows="3" autocomplete="street-address" placeholder="المنطقة، العمارة، الدور، الشقة"></textarea></label>
+    <fieldset><legend>طريقة الدفع</legend>
+      <label><input type="radio" name="pay" value="كاش" checked> كاش عند الاستلام</label>
+      <label><input type="radio" name="pay" value="فودافون كاش"> فودافون كاش (هنكلمك بتفاصيل التحويل)</label>
+      <label><input type="radio" name="pay" value="فيزا عند الاستلام"> فيزا على ماكينة عند الاستلام</label>
+    </fieldset>
+    <button class="go" id="send">إرسال الطلب</button>
+  </form>
+  <p id="msg" role="status"></p>
 </aside>
 
 <footer><div class="wrap" id="foot"></div></footer>
@@ -195,20 +224,77 @@ function change(i, d) {
   if (cart[i] <= 0) delete cart[i];
   const items = Object.entries(cart);
   $("count").textContent = items.reduce((s, [, n]) => s + n, 0);
-  $("lines").innerHTML = items.map(([k, n]) =>
-    `<div class="row"><span>${STORE.products[k][0]}</span><button data-i="${k}" data-d="-1" aria-label="تقليل">−</button><span>${n}</span><button data-i="${k}" data-d="1" aria-label="زيادة">+</button></div>`).join("") || "<p>السلة فارغة، أضف منتجات لتبدأ.</p>";
+  $("lines").innerHTML = items.map(([k, n]) => {
+    const [name, , price, , src] = STORE.products[k];
+    return `<div class="row"><img src="${src}" alt=""><span>${name}<small>${money(price * n)}</small></span><button data-i="${k}" data-d="-1" aria-label="تقليل">−</button><b>${n}</b><button data-i="${k}" data-d="1" aria-label="زيادة">+</button></div>`;
+  }).join("") || "<p>السلة فارغة، أضف منتجات لتبدأ.</p>";
+  $("checkout").hidden = !items.length || !$("order").hidden;
+  if (!items.length) $("order").hidden = true;
   $("total").textContent = "الإجمالي: " + money(items.reduce((s, [k, n]) => s + STORE.products[k][2] * n, 0));
 }
 change(0, 0);
-$("grid").onclick = e => { if (e.target.dataset.i) change(e.target.dataset.i, 1); };
+$("grid").onclick = e => {
+  const i = e.target.dataset.i;
+  if (!i) return;
+  $("msg").textContent = "";
+  change(i, 1);
+  grab(e.target.closest(".item").querySelector("img"));
+};
+
+/* الحبل: ينزل ياخد المنتج ويحدفه في السلة */
+const GUY = '<svg viewBox="0 0 64 72"><path d="M22 34Q4 40 14 62M42 34Q60 40 50 62" fill="none" stroke="#f2b98a" stroke-width="7" stroke-linecap="round"/><circle cx="32" cy="28" r="18" fill="#f2b98a"/><path d="M13 24Q16 4 32 6T51 24Z" fill="#0b3d91"/><rect x="12" y="21" width="40" height="5" rx="2" fill="#ffc919"/><circle cx="25" cy="33" r="3" fill="#14213d"/><circle cx="39" cy="33" r="3" fill="#14213d"/><path d="M25 40q7 6 14 0" fill="none" stroke="#14213d" stroke-width="2.5" stroke-linecap="round"/></svg>';
+const at = (x, y, more = "") => `translate(${x}px,${y}px) ${more}`;
+async function grab(pic) {
+  if (!pic || matchMedia("(prefers-reduced-motion:reduce)").matches) return;
+  const r = pic.getBoundingClientRect(), x = r.left + r.width / 2, y = Math.max(r.top + r.height / 2, 90);
+  const cartIcon = document.querySelector('[data-tab="cart"] i'), c = cartIcon.getBoundingClientRect();
+  const rope = Object.assign(document.createElement("div"), { className: "rope", innerHTML: "<i></i>" + GUY });
+  const fly = Object.assign(document.createElement("img"), { className: "fly", src: pic.src, alt: "" });
+  const move = (el, frames, duration, easing = "ease-in-out") => el.animate(frames.map(transform => ({ transform })), { duration, easing, fill: "forwards" }).finished;
+  document.body.append(rope);
+  try {
+    await move(rope, [at(x, -80), at(x, y - 40)], 450, "cubic-bezier(.3,1.4,.6,1)");
+    fly.style.transform = at(x - 28, y - 28);
+    document.body.append(fly);
+    const up = Math.max(y - 100, 60);
+    await Promise.all([move(rope, [at(x, y - 40), at(x, up - 40)], 300), move(fly, [at(x - 28, y - 28), at(x - 28, up - 28)], 300)]);
+    const tx = c.left + c.width / 2 - 28, ty = c.top - 16;
+    move(rope, [at(x, up - 40), at(x, -90)], 500);
+    await move(fly, [at(x - 28, up - 28), at((x + tx) / 2, up - 110, "rotate(180deg)"), at(tx, ty, "rotate(360deg) scale(.3)")], 600, "ease-in");
+    cartIcon.animate([{ transform: "scale(1)" }, { transform: "scale(1.4)" }, { transform: "scale(1)" }], 300);
+  } finally { rope.remove(); fly.remove(); }
+}
+
+/* تأكيد الطلب */
+$("checkout").onclick = () => { $("order").hidden = false; $("checkout").hidden = true; $("order").scrollIntoView({ behavior: "smooth" }); };
+$("order").onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target, say = t => $("msg").textContent = t;
+  const phone = f.phone.value.replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/\s/g, "");
+  const address = f.address.value.trim();
+  if (!/^01[0125]\d{8}$/.test(phone)) return say("اكتب رقم موبايل صحيح من 11 رقم.");
+  if (address.length < 8) return say("اكتب العنوان بالتفصيل.");
+  const items = Object.entries(cart).map(([k, n]) => ({ name: STORE.products[k][0], qty: n, price: STORE.products[k][2] }));
+  if (!items.length) return;
+  const order = { items, total: items.reduce((t, x) => t + x.price * x.qty, 0), phone, address, pay: f.pay.value, time: new Date().toISOString() };
+  $("send").disabled = true; say("جاري إرسال الطلب…");
+  try {
+    const res = await fetch("https://aswaq-elnada-default-rtdb.firebaseio.com/aswaq/orders.json", { method: "POST", body: JSON.stringify(order) });
+    if (!res.ok) throw 0;
+    Object.keys(cart).forEach(k => delete cart[k]);
+    f.reset(); f.hidden = true; change(0, 0);
+    say("تم إرسال طلبك، هنكلمك للتأكيد.");
+  } catch { say("الطلب ما اتبعتش. جرّب تاني أو كلّم المحل."); }
+  $("send").disabled = false;
+};
 $("lines").onclick = e => { if (e.target.dataset.i) change(e.target.dataset.i, +e.target.dataset.d); };
 $("openCart").onclick = () => $("cart").classList.add("open");
 $("closeCart").onclick = () => $("cart").classList.remove("open");
 
 /* منع النسخ واللصق وقائمة الضغط المطول */
 ["contextmenu", "copy", "cut", "paste", "drop", "dragstart"].forEach(ev =>
-  document.addEventListener(ev, e => e.preventDefault()));
-document.addEventListener("selectstart", e => { if (e.target.tagName !== "INPUT") e.preventDefault(); });
+  document.addEventListener(ev, e => { if (!e.target.matches?.("input,textarea")) e.preventDefault(); }));
+document.addEventListener("selectstart", e => { if (!["INPUT","TEXTAREA"].includes(e.target.parentElement?.tagName) && !["INPUT","TEXTAREA"].includes(e.target.tagName)) e.preventDefault(); });
 
 /* الشريط السفلي */
 document.querySelector(".tabs").onclick = e => {
